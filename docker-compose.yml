@@ -1,0 +1,20 @@
+services:
+  # 'web' is the custom name for our service
+  web:
+    # Build the image from the Dockerfile in the current directory
+    build: .
+    
+    # Port mapping: 'HOST_PORT:CONTAINER_PORT'
+    # Maps port 5001 on your computer to port 5000 inside the container
+    ports:
+      - "5001:5000"
+      
+    # Volume mapping: 'HOST_PATH:CONTAINER_PATH'
+    # This mounts your current directory (.) into the container's /app directory
+    # This is the magic for "live reload"!
+    volumes:
+      - .:/app
+      
+    # Environment variables (optional but helpful)
+    environment:
+      - FLASK_ENV=development # Enables debug mode

@@ -1,0 +1,112 @@
+# Name of your GitHub Actions workflow
+name: Build and Test Flask Application
+
+# Controls when the workflow will run
+on:
+  # Triggers the workflow on push events for the "main" branch
+  push:
+    branches: [ "main" ]
+  # Triggers the workflow on pull request events for the "main" branch
+  pull_request:
+    branches: [ "main" ]
+
+# A workflow run is made up of one or more jobs that can run sequentially or in parallel
+jobs:
+  # This workflow contains a single job called "build-and-test"
+  build-and-test:
+    # The type of runner that the job will run on
+    runs-on: ubuntu-latest
+
+    # Steps represent a sequence of tasks that will be executed as part of the job
+    steps:
+      # 1. Check out your repository under $GITHUB_WORKSPACE, so your job can access it
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      # 2. Set up a specific version of Python
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      # 3. Install Python dependencies
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install flake8 pytest
+          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+      
+      # 4. Run linter (flake8) to check for code style
+      - name: Lint with flake8
+        run: |
+          # stop the build if there are Python syntax errors or undefined names
+          flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
+          # exit-zero treats all errors as warnings.
+          flake8 . --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
+
+      # # 5. Run tests with pytest
+      # # This step will look for files name test_*.py or *_test.py
+      # # It will pass (do nothing) if no tests are found.
+      # - name: Test with pytest
+      #   run: |
+      #     pytest
+
+      # 6. Build and run the docker-compose services in detached mode
+      # The --build flag forces it to build the image from the Dockerfile
+      - name: Build and run services
+        run: docker compose up --build -d
+
+      # 7. Wait for the services to be fully up and running
+      - name: Wait for services
+        run: |
+          echo "Waiting for services to start..."
+          sleep 10 # Give it 10 seconds to start up
+      
+      # 8. Perform a "smoke test" to see if the web service is responding
+      # curl -f fails silently if the HTTP request gets an error (like 404 or 500)
+      - name: Test web service
+        run: |
+          curl -f http://localhost:5001/
+      
+      # 9. Check container logs (useful for debugging failures)
+      # This step will run even if the 'Test web service' step fails
+      - name: Check container logs on failure
+        if: failure()
+        run: |
+          docker compose logs
+
+      # 10. Stop and remove the containers, networks, and volumes
+      # This step runs regardless of whether the job succeeded or failed
+      - name: Stop services
+        if: always()
+        run: |
+          docker compose down
+
+  wiz-cli-iac-scan:
+    name: "Wiz-cli IaC Scan"
+    runs-on: ubuntu-latest
+    env:
+      SCAN_PATH: "." # Set the relative path in the repo to scan
+      POLICY: "Default IaC policy" # Set the desired Wiz CLI policy to use
+
+    # Use the Bash shell regardless whether the GitHub Actions runner is ubuntu-latest, macos-latest, or windows-latest
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      # Checkout the repository to the GitHub Actions runner
+      - name: Check out repository
+        uses: actions/checkout@v2
+
+      - name: Download Wiz CLI
+        run: curl -o wizcli https://downloads.wiz.io/wizcli/latest/wizcli-linux-amd64 && chmod +x wizcli
+
+      - name: Authenticate to Wiz
+        run: ./wizcli auth --id "$WIZ_CLIENT_ID" --secret "$WIZ_CLIENT_SECRET"
+        env:
+          WIZ_CLIENT_ID: ${{ secrets.WIZ_CLIENT_ID }}
+          WIZ_CLIENT_SECRET: ${{ secrets.WIZ_CLIENT_SECRET }}
+
+      - name: Run wiz CLI IaC scan
+        run: ./wizcli iac scan --path ./Dockerfile
